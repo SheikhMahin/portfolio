@@ -271,7 +271,6 @@ void main() {
   vec3 N = normalize(vN);
   vec3 V = normalize(cameraPosition - vW);
   vec3 surf;
-  float spec = 0.0;
 
   if (uGas > 0.5) {
     vec3 flow = tri(vO * vec3(0.45, 1.5, 0.45), vO);
@@ -301,11 +300,14 @@ void main() {
   float day = smoothstep(-0.06, 0.75, ndl);
 
   if (uRing.y > 0.0) {
-    float t = dot(uCentre - vW, uRingN) / dot(uSun, uRingN);
-    if (t > 0.0) {
-      float q = length(vW + uSun * t - uCentre) / uRadius;
-      float in_ = smoothstep(uRing.x, uRing.x + 0.05, q) * (1.0 - smoothstep(uRing.y - 0.05, uRing.y, q));
-      day *= 1.0 - in_ * (0.35 + texture2D(uNoise, vec2(q * 0.9, 0.37)).r * 0.5);
+    float denom = dot(uSun, uRingN);
+    if (abs(denom) > 1e-4) {
+      float t = dot(uCentre - vW, uRingN) / denom;
+      if (t > 0.0) {
+        float q = length(vW + uSun * t - uCentre) / uRadius;
+        float in_ = smoothstep(uRing.x, uRing.x + 0.05, q) * (1.0 - smoothstep(uRing.y - 0.05, uRing.y, q));
+        day *= 1.0 - in_ * (0.35 + texture2D(uNoise, vec2(q * 0.9, 0.37)).r * 0.5);
+      }
     }
   }
 

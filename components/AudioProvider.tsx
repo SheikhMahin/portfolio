@@ -98,6 +98,7 @@ export function AudioContextProvider({
   const fftRef = useRef<TabAudioFftCapture>(new TabAudioFftCapture());
   const ytHostRef = useRef<HTMLDivElement | null>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
+  const ytPendingPlayerRef = useRef<YTPlayerInstance | null>(null);
   const ytReadyPromiseRef = useRef<Promise<YTPlayerInstance> | null>(null);
   const consecutiveErrorsRef = useRef(0);
   const userPausedRef = useRef(false);
@@ -212,106 +213,146 @@ export function AudioContextProvider({
       if (ytReadyPromiseRef.current) return ytReadyPromiseRef.current;
 
       ytReadyPromiseRef.current = (async () => {
-        const YT = await loadYouTubeIframeApi();
-        const host = ytHostRef.current;
-        if (!host) {
-          ytReadyPromiseRef.current = null;
-          throw new Error("Player host element is not mounted.");
-        }
+        try {
+          const YT = await loadYouTubeIframeApi();
+          const host = ytHostRef.current;
+          if (!host) {
+            throw new Error("Player host element is not mounted.");
+          }
 
-        return await new Promise<YTPlayerInstance>((resolve, reject) => {
-          const mountNode = document.createElement("div");
-          host.innerHTML = "";
-          host.appendChild(mountNode);
+          return await new Promise<YTPlayerInstance>((resolve, reject) => {
+            const mountNode = document.createElement("div");
+            host.innerHTML = "";
+            host.appendChild(mountNode);
 
-          let settled = false;
-          const timeoutId = window.setTimeout(() => {
-            if (!settled) {
-              settled = true;
-              ytReadyPromiseRef.current = null;
-              reject(new Error("YouTube player took too long to initialize."));
-            }
-          }, 12000);
+            let settled = false;
+            const cleanupPending = () => {
+              if (ytPendingPlayerRef.current?.destroy) {
+                try {
+                  ytPendingPlayerRef.current.destroy();
+                } catch {
+                  // ignore
+                }
+              }
+              ytPendingPlayerRef.current = null;
+              if (ytHostRef.current) ytHostRef.current.innerHTML = "";
+            };
 
-          const player = new YT.Player(mountNode, {
-            height: "200",
-            width: "200",
-            videoId: initialVideoId,
-            playerVars: {
-              autoplay: 1,
-              controls: 0,
-              disablekb: 1,
-              enablejsapi: 1,
-              modestbranding: 1,
-              playsinline: 1,
-              rel: 0,
-            },
-            events: {
-              onReady: (ev) => {
-                if (settled) return;
+            const timeoutId = window.setTimeout(() => {
+              if (!settled) {
                 settled = true;
-                window.clearTimeout(timeoutId);
-                ev.target.setVolume(volumeRef.current);
-                ytPlayerRef.current = ev.target;
-                resolve(ev.target);
+                cleanupPending();
+                ytReadyPromiseRef.current = null;
+                reject(new Error("YouTube player took too long to initialize."));
+              }
+            }, 12000);
+
+            const player = new YT.Player(mountNode, {
+              height: "200",
+              width: "200",
+              videoId: initialVideoId,
+              playerVars: {
+                autoplay: 1,
+                controls: 0,
+                disablekb: 1,
+                enablejsapi: 1,
+                modestbranding: 1,
+                playsinline: 1,
+                rel: 0,
               },
-              onStateChange: (ev) => {
-                const s = ev.data;
-                if (s === YT.PlayerState.PLAYING) {
-                  consecutiveErrorsRef.current = 0;
-                  setError(null);
-                  setAutoplayBlocked(false);
-                  setIsPlaying(true);
-                  setIsBuffering(false);
-                  setSourceMode("youtube");
-                  const ct = ev.target.getCurrentTime?.() ?? 0;
-                  const dur = ev.target.getDuration?.() ?? 0;
-                  setCurrentTime(ct);
-                  setDuration(dur);
-                  beatSyncRef.current.syncClock(ct, dur, true);
-                } else if (s === YT.PlayerState.BUFFERING) {
-                  setIsBuffering(true);
-                } else if (s === YT.PlayerState.PAUSED) {
-                  setIsPlaying(false);
-                  setIsBuffering(false);
-                  const ct = ev.target.getCurrentTime?.() ?? 0;
-                  const dur = ev.target.getDuration?.() ?? 0;
-                  beatSyncRef.current.syncClock(ct, dur, false);
-                } else if (s === YT.PlayerState.ENDED) {
+              events: {
+                onReady: (ev) => {
+                  if (settled) {
+                    try {
+                      ev.target.destroy();
+                    } catch {
+                      // ignore
+                    }
+                    return;
+                  }
+                  settled = true;
+                  window.clearTimeout(timeoutId);
+                  ev.target.setVolume(volumeRef.current);
+                  ytPlayerRef.current = ev.target;
+                  ytPendingPlayerRef.current = null;
+                  resolve(ev.target);
+                },
+                onStateChange: (ev) => {
+                  const s = ev.data;
+                  if (s === YT.PlayerState.PLAYING) {
+                    consecutiveErrorsRef.current = 0;
+                    setError(null);
+                    setAutoplayBlocked(false);
+                    setIsPlaying(true);
+                    setIsBuffering(false);
+                    setSourceMode("youtube");
+                    const ct = ev.target.getCurrentTime?.() ?? 0;
+                    const dur = ev.target.getDuration?.() ?? 0;
+                    setCurrentTime(ct);
+                    setDuration(dur);
+                    beatSyncRef.current.syncClock(ct, dur, true);
+                  } else if (s === YT.PlayerState.BUFFERING) {
+                    setIsBuffering(true);
+                  } else if (s === YT.PlayerState.PAUSED) {
+                    setIsPlaying(false);
+                    setIsBuffering(false);
+                    const ct = ev.target.getCurrentTime?.() ?? 0;
+                    const dur = ev.target.getDuration?.() ?? 0;
+                    beatSyncRef.current.syncClock(ct, dur, false);
+                  } else if (
+                    s === YT.PlayerState.CUED ||
+                    s === YT.PlayerState.UNSTARTED
+                  ) {
+                    setIsBuffering(false);
+                    setIsPlaying(false);
+                  } else if (s === YT.PlayerState.ENDED) {
+                    setIsBuffering(false);
+                    const list = tracksRef.current;
+                    if (list.length > 1) {
+                      void advanceToIndex(currentIndexRef.current + 1, true);
+                    } else {
+                      setIsPlaying(false);
+                      beatSyncRef.current.syncClock(0, 0, false);
+                    }
+                  }
+                },
+                onError: (ev) => {
+                  const code = ev.data;
                   setIsBuffering(false);
                   const list = tracksRef.current;
-                  if (list.length > 1) {
+                  const isEmbedBlocked = code === 100 || code === 101 || code === 150;
+                  if (isEmbedBlocked && list.length > 1 && consecutiveErrorsRef.current < 5) {
+                    consecutiveErrorsRef.current += 1;
+                    setError("Skipping track restricted from embedding by YouTube...");
                     void advanceToIndex(currentIndexRef.current + 1, true);
                   } else {
                     setIsPlaying(false);
                     beatSyncRef.current.syncClock(0, 0, false);
+                    setError(
+                      isEmbedBlocked
+                        ? "This video is restricted from embedded playback. Try another song or playlist."
+                        : "Playback error from YouTube. Please try selecting another song."
+                    );
                   }
-                }
+                },
               },
-              onError: (ev) => {
-                const code = ev.data;
-                setIsBuffering(false);
-                const list = tracksRef.current;
-                const isEmbedBlocked = code === 100 || code === 101 || code === 150;
-                if (isEmbedBlocked && list.length > 1 && consecutiveErrorsRef.current < 5) {
-                  consecutiveErrorsRef.current += 1;
-                  setError("Skipping track restricted from embedding by YouTube...");
-                  void advanceToIndex(currentIndexRef.current + 1, true);
-                } else {
-                  setIsPlaying(false);
-                  beatSyncRef.current.syncClock(0, 0, false);
-                  setError(
-                    isEmbedBlocked
-                      ? "This video is restricted from embedded playback. Try another song or playlist."
-                      : "Playback error from YouTube. Please try selecting another song."
-                  );
-                }
-              },
-            },
-          });
+            });
 
-          ytPlayerRef.current = player;
-        });
+            ytPendingPlayerRef.current = player;
+          });
+        } catch (err) {
+          if (ytPendingPlayerRef.current?.destroy) {
+            try {
+              ytPendingPlayerRef.current.destroy();
+            } catch {
+              // ignore
+            }
+          }
+          ytPendingPlayerRef.current = null;
+          ytReadyPromiseRef.current = null;
+          if (ytHostRef.current) ytHostRef.current.innerHTML = "";
+          throw err;
+        }
       })();
 
       return ytReadyPromiseRef.current;
@@ -321,10 +362,9 @@ export function AudioContextProvider({
 
   // Automatic startup: restore saved custom playlist OR default to Radiohead, and auto-play
   useEffect(() => {
-    setLiveFftAvailable(TabAudioFftCapture.isSupported());
-
     let startTracks = DEFAULT_RADIOHEAD_TRACKS;
     let startIdx = 0;
+    let savedToRestore: SavedPlaylist | null = null;
 
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -336,10 +376,7 @@ export function AudioContextProvider({
             0,
             Math.min(parsed.tracks.length - 1, parsed.currentIndex || 0)
           );
-          setPlaylistUrl(parsed.playlistUrl || "");
-          setPlaylistTitle(parsed.playlistTitle || "YouTube Playlist");
-          setTracks(parsed.tracks);
-          setCurrentIndex(startIdx);
+          savedToRestore = parsed;
           tracksRef.current = parsed.tracks;
           currentIndexRef.current = startIdx;
         }
@@ -347,6 +384,17 @@ export function AudioContextProvider({
     } catch {
       // Fallback cleanly to default Radiohead playlist
     }
+
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setLiveFftAvailable(TabAudioFftCapture.isSupported());
+      if (savedToRestore) {
+        setPlaylistUrl(savedToRestore.playlistUrl || "");
+        setPlaylistTitle(savedToRestore.playlistTitle || "YouTube Playlist");
+        setTracks(savedToRestore.tracks);
+        setCurrentIndex(startIdx);
+      }
+    });
 
     const initialTrack = startTracks[startIdx] ?? DEFAULT_RADIOHEAD_TRACKS[0];
     beatSyncRef.current.setTrack(initialTrack);
@@ -384,13 +432,49 @@ export function AudioContextProvider({
   useEffect(() => {
     if (isPlaying || sourceMode !== "youtube") return;
 
-    const unlock = () => {
+    const IGNORED_KEYS = new Set([
+      "Escape",
+      "Tab",
+      "Shift",
+      "Control",
+      "Alt",
+      "Meta",
+      "CapsLock",
+      "ArrowUp",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowRight",
+      "Home",
+      "End",
+      "PageUp",
+      "PageDown",
+    ]);
+
+    const unlock = (e: MouseEvent | KeyboardEvent) => {
       if (userPausedRef.current || isPlayingRef.current) return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest("[data-audio-control], #audio-deck-panel")
+      ) {
+        return;
+      }
+      if (e instanceof KeyboardEvent) {
+        if (
+          e.metaKey ||
+          e.ctrlKey ||
+          e.altKey ||
+          IGNORED_KEYS.has(e.key) ||
+          /^F\d+$/.test(e.key)
+        ) {
+          return;
+        }
+      }
       const p = ytPlayerRef.current;
       if (!p) return;
       try {
         const activeTrack = tracksRef.current[currentIndexRef.current];
         const state = p.getPlayerState?.();
+        if (state === 1 || state === 3) return;
         if (state === -1 || state === 5 || state === undefined) {
           if (activeTrack) p.loadVideoById(activeTrack.videoId);
         } else {
@@ -443,10 +527,12 @@ export function AudioContextProvider({
       getSynth().setScrollDepth(window.scrollY / scrollable);
     };
 
+    const fft = fftRef.current;
+    const ytHost = ytHostRef.current;
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => {
       window.removeEventListener("scroll", handleScroll);
-      fftRef.current.stop();
+      fft.stop();
       synthRef.current?.dispose();
       synthRef.current = null;
       if (ytPlayerRef.current?.destroy) {
@@ -455,8 +541,18 @@ export function AudioContextProvider({
         } catch {
           // ignore
         }
-        ytPlayerRef.current = null;
       }
+      if (ytPendingPlayerRef.current?.destroy) {
+        try {
+          ytPendingPlayerRef.current.destroy();
+        } catch {
+          // ignore
+        }
+      }
+      ytPlayerRef.current = null;
+      ytPendingPlayerRef.current = null;
+      ytReadyPromiseRef.current = null;
+      if (ytHost) ytHost.innerHTML = "";
     };
   }, [getSynth]);
 
@@ -570,18 +666,37 @@ export function AudioContextProvider({
   const selectTrack = useCallback(
     async (index: number) => {
       const list = tracksRef.current;
-      if (!list[index]) return;
+      const track = list[index];
+      if (!track) return;
       setError(null);
       consecutiveErrorsRef.current = 0;
       userPausedRef.current = false;
       setAutoplayBlocked(false);
       await stopSynth();
       setSourceMode("youtube");
+      setCurrentIndex(index);
+      currentIndexRef.current = index;
+      setCurrentTime(0);
+      setDuration(0);
+      beatSyncRef.current.setTrack(track);
+      try {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as SavedPlaylist;
+          parsed.currentIndex = index;
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+        }
+      } catch {
+        // ignore
+      }
       setIsBuffering(true);
       try {
-        const player = await ensureYouTubePlayer(list[index].videoId);
+        const hadPlayer = !!ytPlayerRef.current;
+        const player = await ensureYouTubePlayer(track.videoId);
         player.setVolume(volumeRef.current);
-        await advanceToIndex(index, true);
+        if (hadPlayer) {
+          player.loadVideoById(track.videoId);
+        }
       } catch (err) {
         setIsBuffering(false);
         setError(
@@ -589,7 +704,7 @@ export function AudioContextProvider({
         );
       }
     },
-    [advanceToIndex, ensureYouTubePlayer, stopSynth]
+    [ensureYouTubePlayer, stopSynth]
   );
 
   const togglePlayPause = useCallback(async () => {
@@ -797,16 +912,22 @@ export function AudioContextProvider({
 
   const playPatchTone = useCallback(
     (channelIndex: number) => {
-      if (isPlayingRef.current && sourceModeRef.current === "youtube") return;
-      getSynth().playPatchTone(channelIndex);
+      if (synthEnabledRef.current) {
+        getSynth().playPatchTone(channelIndex);
+      } else if (isPlayingRef.current && sourceModeRef.current === "youtube") {
+        getSynth().playOneShotPatchTone(channelIndex);
+      }
     },
     [getSynth]
   );
 
   const playStudioChord = useCallback(
     (chord: number[]) => {
-      if (isPlayingRef.current && sourceModeRef.current === "youtube") return;
-      getSynth().playStudioChord(chord);
+      if (synthEnabledRef.current) {
+        getSynth().playStudioChord(chord);
+      } else {
+        getSynth().playOneShotStudioChord(chord);
+      }
     },
     [getSynth]
   );

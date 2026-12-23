@@ -22,7 +22,12 @@ export function SideA() {
   }
 
   return (
-    <section id="side-a" aria-labelledby="side-a-title" className="relative mx-auto max-w-[1320px] px-5 py-24 sm:px-8 sm:py-32">
+    <section
+      id="side-a"
+      data-active-accent={current.accent}
+      aria-labelledby="side-a-title"
+      className="relative mx-auto max-w-[1320px] px-5 py-24 sm:px-8 sm:py-32"
+    >
       <SectionHead
         id="side-a-title"
         number="02"
@@ -46,6 +51,7 @@ export function SideA() {
                 )}
                 <button
                   type="button"
+                  aria-current={active ? "true" : undefined}
                   onPointerEnter={() => cue(i)}
                   onFocus={() => cue(i)}
                   onClick={() => {
@@ -127,7 +133,7 @@ export function SideA() {
 
 function PlayingBars({ color }: { color: string }) {
   return (
-    <span className="eq inline-flex h-3 items-end gap-[2px]" data-on="true" aria-label="Selected">
+    <span className="eq inline-flex h-3 items-end gap-[2px]" data-on="true" aria-hidden="true">
       {[0.6, 1, 0.75].map((h, i) => (
         <span key={i} className="block w-[2px] rounded-full" style={{ height: `${h * 12}px`, background: color }} />
       ))}

@@ -27,12 +27,15 @@ export class ChromaticAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private filter: BiquadFilterNode | null = null;
+  private oneShotFilter: BiquadFilterNode | null = null;
+  private oneShotGain: GainNode | null = null;
   private delaySend: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
   private freqData: Uint8Array<ArrayBuffer> | null = null;
   private padOscillators: OscillatorNode[] = [];
   private lfoOsc: OscillatorNode | null = null;
   private arpTimer: number | null = null;
+  private suspendTimer: number | null = null;
   private arpStep = 0;
   private lastChimeTime = 0;
   private enabled = false;
@@ -55,7 +58,7 @@ export class ChromaticAudioEngine {
 
     const ctx = new AudioCtx();
     const masterGain = ctx.createGain();
-    masterGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    masterGain.gain.setValueAtTime(0, ctx.currentTime);
 
     const compressor = ctx.createDynamicsCompressor();
     compressor.threshold.setValueAtTime(-18, ctx.currentTime);
@@ -70,6 +73,16 @@ export class ChromaticAudioEngine {
     filter.type = "lowpass";
     filter.frequency.setValueAtTime(620, ctx.currentTime);
     filter.Q.setValueAtTime(1.15, ctx.currentTime);
+
+    // Separate one-shot path so UI tones/chords play without waking the ambient drone
+    const oneShotFilter = ctx.createBiquadFilter();
+    oneShotFilter.type = "lowpass";
+    oneShotFilter.frequency.setValueAtTime(2200, ctx.currentTime);
+    oneShotFilter.Q.setValueAtTime(0.8, ctx.currentTime);
+    const oneShotGain = ctx.createGain();
+    oneShotGain.gain.setValueAtTime(1.0, ctx.currentTime);
+    oneShotFilter.connect(oneShotGain);
+    oneShotGain.connect(compressor);
 
     // Subtle analog tape delay loop
     const delay = ctx.createDelay(1.0);
@@ -124,6 +137,8 @@ export class ChromaticAudioEngine {
     this.ctx = ctx;
     this.masterGain = masterGain;
     this.filter = filter;
+    this.oneShotFilter = oneShotFilter;
+    this.oneShotGain = oneShotGain;
     this.delaySend = delaySend;
     this.analyser = analyser;
     this.freqData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
@@ -133,8 +148,28 @@ export class ChromaticAudioEngine {
     return ctx;
   }
 
+  private clearSuspendTimer(): void {
+    if (this.suspendTimer !== null) {
+      window.clearTimeout(this.suspendTimer);
+      this.suspendTimer = null;
+    }
+  }
+
+  private scheduleIdleSuspend(delayMs: number): void {
+    this.clearSuspendTimer();
+    const ctxRef = this.ctx;
+    if (!ctxRef) return;
+    this.suspendTimer = window.setTimeout(() => {
+      this.suspendTimer = null;
+      if (!this.enabled && ctxRef.state === "running") {
+        ctxRef.suspend().catch(() => {});
+      }
+    }, delayMs);
+  }
+
   public async setEnabled(next: boolean): Promise<boolean> {
     if (next) {
+      this.clearSuspendTimer();
       const ctx = this.ensureGraph();
       if (!ctx || !this.masterGain) return false;
       if (ctx.state === "suspended") {
@@ -159,13 +194,8 @@ export class ChromaticAudioEngine {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
       this.masterGain.gain.setValueAtTime(this.masterGain.gain.value, now);
-      this.masterGain.gain.linearRampToValueAtTime(0.0001, now + 0.35);
-      const ctxRef = this.ctx;
-      window.setTimeout(() => {
-        if (!this.enabled && ctxRef.state === "running") {
-          ctxRef.suspend().catch(() => {});
-        }
-      }, 420);
+      this.masterGain.gain.linearRampToValueAtTime(0, now + 0.35);
+      this.scheduleIdleSuspend(420);
     }
     this.smoothedAmp = 0;
     return false;
@@ -279,6 +309,45 @@ export class ChromaticAudioEngine {
     osc.stop(now + 0.5);
   }
 
+  public playOneShotPatchTone(channelIndex: number): void {
+    const ctx = this.ensureGraph();
+    if (!ctx || !this.oneShotFilter || !this.masterGain) return;
+    if (!this.enabled) {
+      this.masterGain.gain.cancelScheduledValues(ctx.currentTime);
+      this.masterGain.gain.setValueAtTime(0, ctx.currentTime);
+    }
+    const trigger = () => {
+      if (!this.ctx || !this.oneShotFilter) return;
+      const now = this.ctx.currentTime;
+      const baseFreqs = [220, 293.66, 329.63, 392.0];
+      const freq = baseFreqs[channelIndex % baseFreqs.length];
+
+      const osc = this.ctx.createOscillator();
+      const env = this.ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.008, now + 0.3);
+
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(0.065, now + 0.018);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+
+      osc.connect(env);
+      env.connect(this.oneShotFilter);
+      osc.start(now);
+      osc.stop(now + 0.5);
+
+      if (!this.enabled) this.scheduleIdleSuspend(650);
+    };
+
+    this.clearSuspendTimer();
+    if (ctx.state === "suspended") {
+      void ctx.resume().then(trigger).catch(() => {});
+    } else {
+      trigger();
+    }
+  }
+
   public playStudioChord(chord: number[]): void {
     if (!this.ctx || !this.filter || !this.enabled) return;
     const now = this.ctx.currentTime;
@@ -299,6 +368,48 @@ export class ChromaticAudioEngine {
       osc.start(start);
       osc.stop(start + 2.5);
     });
+  }
+
+  public playOneShotStudioChord(chord: number[]): void {
+    const ctx = this.ensureGraph();
+    if (!ctx || !this.oneShotFilter || !this.masterGain) return;
+    if (!this.enabled) {
+      this.masterGain.gain.cancelScheduledValues(ctx.currentTime);
+      this.masterGain.gain.setValueAtTime(0, ctx.currentTime);
+    }
+    const trigger = () => {
+      if (!this.ctx || !this.oneShotFilter) return;
+      const now = this.ctx.currentTime;
+      chord.forEach((freq, i) => {
+        if (!this.ctx || !this.oneShotFilter) return;
+        const start = now + i * 0.08;
+        const osc = this.ctx.createOscillator();
+        const env = this.ctx.createGain();
+        osc.type = i % 2 === 0 ? "sine" : "triangle";
+        osc.frequency.setValueAtTime(freq, start);
+
+        env.gain.setValueAtTime(0.0001, start);
+        env.gain.linearRampToValueAtTime(0.052, start + 0.14);
+        env.gain.exponentialRampToValueAtTime(0.0001, start + 2.4);
+
+        osc.connect(env);
+        env.connect(this.oneShotFilter);
+        osc.start(start);
+        osc.stop(start + 2.5);
+      });
+
+      if (!this.enabled) {
+        const tailMs = Math.ceil((chord.length * 0.08 + 2.65) * 1000);
+        this.scheduleIdleSuspend(tailMs);
+      }
+    };
+
+    this.clearSuspendTimer();
+    if (ctx.state === "suspended") {
+      void ctx.resume().then(trigger).catch(() => {});
+    } else {
+      trigger();
+    }
   }
 
   public getAmplitude(): number {
@@ -334,6 +445,7 @@ export class ChromaticAudioEngine {
   public dispose(): void {
     this.enabled = false;
     this.stopArpeggiator();
+    this.clearSuspendTimer();
     for (const osc of this.padOscillators) {
       try {
         osc.stop();

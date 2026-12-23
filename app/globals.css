@@ -22,6 +22,8 @@
 :root {
   color-scheme: dark;
   --accent: #ff4d00;
+  --scrollbar-thumb: #6f6e7d;
+  --scrollbar-track: var(--color-obsidian);
 }
 
 html {
@@ -29,7 +31,7 @@ html {
   color: var(--color-bone);
   scroll-behavior: smooth;
   scroll-padding-top: 5rem;
-  scrollbar-color: #3a3944 var(--color-obsidian);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   scrollbar-width: thin;
   overflow-x: clip;
 }
@@ -53,19 +55,24 @@ body {
   color: var(--color-bone);
 }
 
-::-webkit-scrollbar {
-  width: 9px;
-}
-::-webkit-scrollbar-track {
-  background: var(--color-obsidian);
-}
-::-webkit-scrollbar-thumb {
-  background: #2c2b34;
-  border: 2px solid var(--color-obsidian);
-  border-radius: 9px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--accent);
+@supports not (scrollbar-color: auto) {
+  html {
+    scrollbar-width: auto;
+  }
+  ::-webkit-scrollbar {
+    width: 9px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border: 2px solid var(--scrollbar-track);
+    border-radius: 9px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--accent);
+  }
 }
 
 :where(a, button, summary, input, textarea, [tabindex]):focus-visible {
@@ -168,7 +175,9 @@ body {
   .ticker {
     animation: ticker 40s linear infinite;
   }
-  .ticker:hover {
+  .ticker:hover,
+  .ticker:focus-within,
+  .ticker[data-paused="true"] {
     animation-play-state: paused;
   }
 }
@@ -196,8 +205,7 @@ body {
 }
 
 /* Contact form validation, shown only after the user has interacted */
-.field:user-invalid,
-.field[data-invalid="true"] {
+:is(.field:user-invalid, .field[data-invalid="true"]) {
   border-color: var(--color-crimson);
 }
 
@@ -216,7 +224,12 @@ dialog.drawer {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+dialog.drawer:modal {
+  overscroll-behavior: contain;
+}
 dialog.drawer::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
   background: rgba(8, 8, 10, 0.7);
   backdrop-filter: blur(6px);
 }

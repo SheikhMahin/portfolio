@@ -59,8 +59,9 @@ function noiseTexture(size: number): THREE.DataTexture {
       if (v < lo) lo = v;
       if (v > hi) hi = v;
     }
+    const span = hi - lo || 1;
     for (let i = 0; i < field.length; i += 1) {
-      data[i * 4 + ch] = ((field[i] - lo) / (hi - lo)) * 255;
+      data[i * 4 + ch] = ((field[i] - lo) / span) * 255;
     }
   }
   for (let i = 3; i < data.length; i += 4) data[i] = 255;
@@ -160,7 +161,7 @@ export function SpaceFlight() {
         powerPreference: "high-performance",
       });
     } catch {
-      setFailed(true);
+      queueMicrotask(() => setFailed(true));
       return;
     }
     let pixelRatio = Math.min(window.devicePixelRatio || 1, small ? 1.25 : 1.5);
@@ -619,6 +620,15 @@ export function SpaceFlight() {
       raf = 0;
     };
 
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      pause();
+    };
+    const onContextRestored = () => {
+      resize();
+      draw(0);
+      play();
+    };
     const onVisibility = () => (document.hidden ? pause() : play());
     const onPointer = (e: PointerEvent) => {
       if (e.pointerType !== "mouse") return;
@@ -631,6 +641,8 @@ export function SpaceFlight() {
       if (!raf) draw(0);
     });
     observer.observe(host);
+    canvas.addEventListener("webglcontextlost", onContextLost);
+    canvas.addEventListener("webglcontextrestored", onContextRestored);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pointermove", onPointer, { passive: true });
 
@@ -646,6 +658,8 @@ export function SpaceFlight() {
       pause();
       redrawRef.current = null;
       observer.disconnect();
+      canvas.removeEventListener("webglcontextlost", onContextLost);
+      canvas.removeEventListener("webglcontextrestored", onContextRestored);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pointermove", onPointer);
       window.removeEventListener("scroll", redrawStill);

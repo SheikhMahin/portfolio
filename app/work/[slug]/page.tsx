@@ -37,7 +37,7 @@ export default async function ProjectPage(props: PageProps<"/work/[slug]">) {
     <>
       <AccentSetter color={project.accent} />
       <TopBar />
-      <main id="content" className="relative z-10">
+      <main id="content" tabIndex={-1} className="relative z-10">
         <article className="mx-auto max-w-[1320px] px-5 pt-28 sm:px-8 sm:pt-36">
           <Link href="/#side-a" className="group inline-flex items-center gap-2 font-mono text-[12px] text-tape hover:text-bone">
             <span aria-hidden="true" className="transition-transform group-hover:-translate-x-1">←</span>

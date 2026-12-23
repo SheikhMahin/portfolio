@@ -77,6 +77,7 @@ export function SignalChain() {
                   </div>
                   <button
                     type="button"
+                    data-audio-control="true"
                     aria-pressed={solo === i}
                     onClick={() => {
                       setSolo(solo === i ? null : i);
@@ -113,6 +114,7 @@ export function SignalChain() {
                         <li key={m.name}>
                           <button
                             type="button"
+                            data-audio-control="true"
                             onClick={() => {
                               setPatched(on ? null : key);
                               playPatchTone(i);

@@ -56,7 +56,9 @@ function collectTracksFromInitialData(data: Record<string, unknown>): {
     const header = asObj(data.header);
     const pageHeader = asObj(asObj(header?.pageHeaderRenderer)?.content);
     const phvm = asObj(pageHeader?.pageHeaderViewModel);
-    playlistTitle = asStr(asObj(asObj(phvm?.title)?.dynamicTextViewModel)?.text?.toString());
+    playlistTitle = asStr(
+      asObj(asObj(asObj(phvm?.title)?.dynamicTextViewModel)?.text)?.content
+    );
   }
 
   const seen = new Set<string>();
@@ -163,7 +165,11 @@ async function fetchRssPlaylist(playlistId: string): Promise<{
 }> {
   const res = await fetch(
     `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(playlistId)}`,
-    { headers: BROWSER_HEADERS, cache: "no-store" }
+    {
+      headers: BROWSER_HEADERS,
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    }
   );
   if (!res.ok) return { tracks: [] };
   const xml = await res.text();
@@ -195,7 +201,11 @@ async function fetchSingleVideoOEmbed(videoId: string): Promise<YouTubeTrack | n
     `https://www.youtube.com/oembed?url=${encodeURIComponent(
       `https://www.youtube.com/watch?v=${videoId}`
     )}&format=json`,
-    { headers: BROWSER_HEADERS, cache: "no-store" }
+    {
+      headers: BROWSER_HEADERS,
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    }
   );
   if (!res.ok) return null;
   const json = (await res.json()) as {
@@ -231,7 +241,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const { playlistId, videoId } = parsed;
+  const { playlistId, videoId, index } = parsed;
   let playlistTitle: string | undefined;
   let tracks: YouTubeTrack[] = [];
 
@@ -240,7 +250,11 @@ export async function GET(request: NextRequest) {
     if (playlistId) {
       const res = await fetch(
         `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`,
-        { headers: BROWSER_HEADERS, cache: "no-store" }
+        {
+      headers: BROWSER_HEADERS,
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    }
       );
       if (res.ok) {
         const html = await res.text();
@@ -259,7 +273,11 @@ export async function GET(request: NextRequest) {
         `https://www.youtube.com/watch?v=${encodeURIComponent(
           videoId
         )}&list=${encodeURIComponent(playlistId)}`,
-        { headers: BROWSER_HEADERS, cache: "no-store" }
+        {
+      headers: BROWSER_HEADERS,
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    }
       );
       if (res.ok) {
         const html = await res.text();
@@ -298,11 +316,17 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const initialVideoId =
+      videoId ??
+      (index !== undefined && index >= 0 && index < tracks.length
+        ? tracks[index].videoId
+        : tracks[0].videoId);
+
     return NextResponse.json(
       {
         playlistId: playlistId ?? null,
         playlistTitle: playlistTitle || (playlistId ? "YouTube Playlist" : tracks[0].title),
-        initialVideoId: videoId ?? tracks[0].videoId,
+        initialVideoId,
         tracks,
       },
       { status: 200 }

@@ -10,13 +10,13 @@ const NEEDLE_CHORD = [146.83, 220.0, 293.66, 369.99];
 export function SideB() {
   const { audioEnabled, toggleAudio, playStudioChord } = useAudioEngine();
   const [playing, setPlaying] = useState<string | null>(null);
+  const [tickerPaused, setTickerPaused] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const youtube = SOCIALS.find((s) => s.label === "SYRO Labs");
 
   async function dropNeedle() {
+    playStudioChord(NEEDLE_CHORD);
     if (!audioEnabled) await toggleAudio();
-    // Give the context a moment to fade in before the chord.
-    window.setTimeout(() => playStudioChord(NEEDLE_CHORD), audioEnabled ? 0 : 250);
   }
 
   function playDemo(side: string, src?: string) {
@@ -29,7 +29,7 @@ export function SideB() {
       return;
     }
     el.src = src;
-    void el.play();
+    void el.play().catch(() => setPlaying(null));
     setPlaying(side);
   }
 
@@ -63,6 +63,7 @@ export function SideB() {
 
             <button
               type="button"
+              data-audio-control="true"
               onClick={() => void dropNeedle()}
               className="group relative mx-auto block h-44 w-44 shrink-0 sm:h-48 sm:w-48"
               aria-label={audioEnabled ? "Play a chord" : "Turn sound on and play a chord"}
@@ -151,10 +152,13 @@ export function SideB() {
 
         {/* Influences */}
         <div className="reveal overflow-hidden rounded-2xl border border-line bg-panel/90 py-4 lg:col-span-12">
-          <div className="flex items-center gap-5">
-            <span className="shrink-0 pl-6 font-mono text-[11px] text-tape">On the turntable</span>
+          <div className="flex items-center gap-4 sm:gap-5">
+            <span className="shrink-0 pl-5 font-mono text-[11px] text-tape sm:pl-6">On the turntable</span>
             <div className="relative flex-1 overflow-hidden [mask-image:linear-gradient(90deg,transparent,black_6%,black_94%,transparent)]">
-              <div className="ticker flex w-max gap-8 pr-8">
+              <div
+                className="ticker flex w-max gap-8 pr-8"
+                data-paused={tickerPaused ? "true" : "false"}
+              >
                 {[...INFLUENCES, ...INFLUENCES].map((inf, i) => (
                   <span key={i} className="flex items-center gap-8 whitespace-nowrap text-[14px] text-bone/80" aria-hidden={i >= INFLUENCES.length}>
                     {inf}
@@ -163,6 +167,15 @@ export function SideB() {
                 ))}
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setTickerPaused((p) => !p)}
+              aria-pressed={tickerPaused}
+              aria-label={tickerPaused ? "Resume influences marquee" : "Pause influences marquee"}
+              className="mr-4 shrink-0 rounded-full border border-line px-2.5 py-1 font-mono text-[10px] text-tape transition-colors hover:border-bone/30 hover:text-bone sm:mr-6"
+            >
+              {tickerPaused ? "Play" : "Pause"}
+            </button>
           </div>
         </div>
       </div>

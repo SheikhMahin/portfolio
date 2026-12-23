@@ -136,6 +136,7 @@ export function Hero() {
             {autoplayBlocked && !isPlaying && currentTrack && (
               <button
                 type="button"
+                data-audio-control="true"
                 onClick={() => void unlockPlayback()}
                 className="inline-flex items-center gap-2 rounded-full border border-[var(--accent)]/60 bg-[var(--accent)]/15 px-4 py-2.5 font-mono text-[11.5px] text-bone backdrop-blur-md transition-colors hover:bg-[var(--accent)]/25"
               >
@@ -152,7 +153,10 @@ export function Hero() {
         <span className="shrink-0">01 · Overture</span>
 
         {currentTrack && (
-          <div className="flex min-w-0 items-center gap-2.5 rounded-full border border-line/80 bg-charcoal/55 px-3 py-1 backdrop-blur-md">
+          <div
+            data-audio-control="true"
+            className="flex min-w-0 items-center gap-2.5 rounded-full border border-line/80 bg-charcoal/55 px-3 py-1 backdrop-blur-md"
+          >
             <button
               type="button"
               onClick={() => void togglePlayPause()}

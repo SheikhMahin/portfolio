@@ -134,6 +134,7 @@ function AudioPill() {
       <button
         ref={triggerRef}
         type="button"
+        data-audio-control="true"
         onClick={() => setDeckOpen((o) => !o)}
         aria-expanded={deckOpen}
         aria-controls="audio-deck-panel"

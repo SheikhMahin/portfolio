@@ -229,6 +229,10 @@ export function parseYouTubeInput(raw: string): ParsedYouTubeInput | null {
     return null;
   }
 
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    return null;
+  }
+
   const host = url.hostname.replace(/^www\./, "").replace(/^m\./, "");
   const isYouTube =
     host === "youtube.com" ||
@@ -313,6 +317,7 @@ export function loadYouTubeIframeApi(): Promise<YTNamespace> {
       script.async = true;
       script.onerror = () => {
         window.clearTimeout(timeoutId);
+        script.remove();
         ytApiPromise = null;
         reject(new Error("Failed to load YouTube iframe API script."));
       };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PROFILE, SOCIALS } from "@/data/portfolio";
 import { LocalTime } from "@/components/LocalTime";
 
@@ -22,27 +22,71 @@ export function Outro() {
   const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
   const [sent, setSent] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const refs = {
-    name: useRef<HTMLInputElement>(null),
-    email: useRef<HTMLInputElement>(null),
-    message: useRef<HTMLTextAreaElement>(null),
-  };
+  const [liveError, setLiveError] = useState("");
+  const liveTimerRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+  const announcedFieldRef = useRef<Field | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const messageRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (liveTimerRef.current !== null) window.clearTimeout(liveTimerRef.current);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
 
   const errors = validate(values);
   const show = (f: Field) => touched[f] && errors[f];
 
+  const fieldLabel = (f: Field) =>
+    f === "name" ? "Your name" : f === "email" ? "Your email" : "What are you working on?";
+
+  function handleBlur(f: Field) {
+    setTouched((prev) => ({ ...prev, [f]: true }));
+    const err = validate(values)[f];
+    if (liveTimerRef.current !== null) window.clearTimeout(liveTimerRef.current);
+    if (err) {
+      announcedFieldRef.current = f;
+      setLiveError("");
+      liveTimerRef.current = window.setTimeout(() => {
+        setLiveError(`${fieldLabel(f)}: ${err}`);
+      }, 500);
+    } else if (announcedFieldRef.current === f) {
+      announcedFieldRef.current = null;
+      setLiveError("");
+    }
+  }
+
+  function handleChange(f: Field, nextValue: string) {
+    const nextValues = { ...values, [f]: nextValue };
+    setValues(nextValues);
+    if (announcedFieldRef.current === f && !validate(nextValues)[f]) {
+      if (liveTimerRef.current !== null) window.clearTimeout(liveTimerRef.current);
+      announcedFieldRef.current = null;
+      setLiveError("");
+    }
+  }
+
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setTouched({ name: true, email: true, message: true });
+    if (liveTimerRef.current !== null) window.clearTimeout(liveTimerRef.current);
+    setLiveError("");
     const first = (["name", "email", "message"] as Field[]).find((f) => errors[f]);
     if (first) {
-      refs[first].current?.focus();
+      if (first === "name") nameRef.current?.focus();
+      else if (first === "email") emailRef.current?.focus();
+      else messageRef.current?.focus();
       return;
     }
     // No backend: hand the message to the visitor's own mail app, already filled in.
     const subject = `Hello from ${values.name.trim()}`;
     const body = `${values.message.trim()}\n\n${values.name.trim()}\n${values.email.trim()}`;
-    window.location.href = `mailto:${PROFILE.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    window.location.assign(
+      `mailto:${PROFILE.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+    );
     setSent(body);
   }
 
@@ -51,6 +95,8 @@ export function Outro() {
     try {
       await navigator.clipboard.writeText(`To: ${PROFILE.email}\n\n${sent}`);
       setCopied(true);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => setCopied(false), 2500);
     } catch {
       setCopied(false);
     }
@@ -101,7 +147,7 @@ export function Outro() {
                   <a
                     href={s.href}
                     target={s.href.startsWith("mailto:") ? undefined : "_blank"}
-                    rel="noreferrer"
+                    rel={s.href.startsWith("mailto:") ? undefined : "noopener noreferrer"}
                     className="group flex items-center justify-between gap-3 py-3.5"
                   >
                     <span className="min-w-0">
@@ -159,21 +205,26 @@ export function Outro() {
                 </div>
               ) : (
                 <form noValidate onSubmit={submit} className="space-y-5">
+                  <div aria-live="polite" className="sr-only">
+                    {liveError}
+                  </div>
                   {(["name", "email"] as const).map((f) => (
                     <div key={f}>
                       <label htmlFor={`c-${f}`} className="text-[13.5px] text-bone/85">
                         {f === "name" ? "Your name" : "Your email"}
                       </label>
                       <input
-                        ref={refs[f]}
+                        ref={f === "name" ? nameRef : emailRef}
                         id={`c-${f}`}
                         name={f}
                         type={f === "email" ? "email" : "text"}
                         autoComplete={f}
+                        required
+                        minLength={f === "name" ? 2 : undefined}
                         value={values[f]}
-                        onChange={(e) => setValues({ ...values, [f]: e.target.value })}
-                        onBlur={() => setTouched({ ...touched, [f]: true })}
-                        aria-invalid={!!show(f)}
+                        onChange={(e) => handleChange(f, e.target.value)}
+                        onBlur={() => handleBlur(f)}
+                        aria-invalid={show(f) ? "true" : "false"}
                         aria-describedby={show(f) ? `c-${f}-err` : undefined}
                         data-invalid={!!show(f)}
                         className={input}
@@ -192,14 +243,16 @@ export function Outro() {
                       What are you working on?
                     </label>
                     <textarea
-                      ref={refs.message}
+                      ref={messageRef}
                       id="c-message"
                       name="message"
                       rows={5}
+                      required
+                      minLength={10}
                       value={values.message}
-                      onChange={(e) => setValues({ ...values, message: e.target.value })}
-                      onBlur={() => setTouched({ ...touched, message: true })}
-                      aria-invalid={!!show("message")}
+                      onChange={(e) => handleChange("message", e.target.value)}
+                      onBlur={() => handleBlur("message")}
+                      aria-invalid={show("message") ? "true" : "false"}
                       aria-describedby={show("message") ? "c-message-err" : undefined}
                       data-invalid={!!show("message")}
                       className={`${input} resize-y`}

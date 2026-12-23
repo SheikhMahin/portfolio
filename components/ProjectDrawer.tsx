@@ -14,6 +14,7 @@ export function ProjectDrawer({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const pointerDownOnBackdropRef = useRef(false);
 
   useEffect(() => {
     const d = ref.current;
@@ -22,12 +23,38 @@ export function ProjectDrawer({
     if (!project && d.open) d.close();
   }, [project]);
 
+  const isOutsideDialog = (d: HTMLDialogElement, clientX: number, clientY: number) => {
+    const rect = d.getBoundingClientRect();
+    return (
+      clientY < rect.top ||
+      clientY > rect.bottom ||
+      clientX < rect.left ||
+      clientX > rect.right
+    );
+  };
+
   return (
     <dialog
       ref={ref}
+      {...({ closedby: "any" } as Record<string, string>)}
       onClose={onClose}
+      onPointerDown={(e) => {
+        const d = e.currentTarget;
+        pointerDownOnBackdropRef.current =
+          e.target === d && isOutsideDialog(d, e.clientX, e.clientY);
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        const startedOnBackdrop = pointerDownOnBackdropRef.current;
+        pointerDownOnBackdropRef.current = false;
+        if ("closedBy" in HTMLDialogElement.prototype) return;
+        const d = e.currentTarget;
+        if (
+          startedOnBackdrop &&
+          e.target === d &&
+          isOutsideDialog(d, e.clientX, e.clientY)
+        ) {
+          d.close();
+        }
       }}
       aria-labelledby="drawer-title"
       className="drawer"
@@ -40,7 +67,8 @@ export function ProjectDrawer({
             </span>
             <button
               type="button"
-              onClick={onClose}
+              autoFocus
+              onClick={() => ref.current?.close()}
               className="rounded-full border border-line px-3 py-1 text-[13px] text-bone/80 transition-colors hover:border-bone/40 hover:text-bone"
             >
               Close <span aria-hidden="true">✕</span>
@@ -114,6 +142,7 @@ export function ProjectDrawer({
 
             <Link
               href={`/work/${project.slug}`}
+              onClick={() => ref.current?.close()}
               className="mt-10 inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-[14px] font-medium text-obsidian"
               style={{ backgroundColor: project.accent }}
             >

@@ -11,7 +11,7 @@ export default function HomePage() {
   return (
     <>
       <TopBar />
-      <main id="content" className="relative z-10">
+      <main id="content" tabIndex={-1} className="relative z-10">
         <Hero />
         <SideA />
         <SignalChain />

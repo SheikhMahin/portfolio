@@ -11,6 +11,8 @@ export function NowPlaying() {
   const [open, setOpen] = useState(false);
   const [visible, setVisible] = useState(false);
   const progressRef = useRef<HTMLSpanElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const sections = CHAPTERS.map((c) => document.getElementById(c.id)).filter(
@@ -32,7 +34,18 @@ export function NowPlaying() {
       const max = document.documentElement.scrollHeight - window.innerHeight;
       const ratio = max > 0 ? window.scrollY / max : 0;
       if (progressRef.current) progressRef.current.style.transform = `scaleX(${ratio})`;
-      setVisible(window.scrollY > window.innerHeight * 0.6);
+      const nextVisible = window.scrollY > window.innerHeight * 0.6;
+      setVisible(nextVisible);
+      if (!nextVisible) setOpen(false);
+
+      if (window.scrollY < window.innerHeight * 0.35) {
+        setActiveId(CHAPTERS[0].id);
+      } else if (
+        window.scrollY + window.innerHeight >=
+        document.documentElement.scrollHeight - 48
+      ) {
+        setActiveId(CHAPTERS[CHAPTERS.length - 1].id);
+      }
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -42,17 +55,40 @@ export function NowPlaying() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (containerRef.current?.contains(e.target as Node)) return;
+      setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [open]);
+
   const active = CHAPTERS.find((c) => c.id === activeId) ?? CHAPTERS[0];
 
   useEffect(() => {
-    // Side A sets its own accent per project while you hover the tracklist.
-    if (active.id !== "side-a") {
-      document.documentElement.style.setProperty("--accent", active.accent);
-    }
+    // Sync to Side A's currently selected project accent when entering Side A.
+    const nextAccent =
+      active.id === "side-a"
+        ? document.getElementById("side-a")?.dataset.activeAccent || active.accent
+        : active.accent;
+    document.documentElement.style.setProperty("--accent", nextAccent);
   }, [active]);
 
   return (
     <div
+      ref={containerRef}
       className={`fixed bottom-4 left-4 z-40 transition-[opacity,transform] duration-500 sm:bottom-6 sm:left-6 ${
         visible ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0"
       }`}
@@ -88,6 +124,7 @@ export function NowPlaying() {
       </AnimatePresence>
 
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}

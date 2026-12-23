@@ -69,20 +69,43 @@ export function AudioDeck({ open, onClose, triggerRef }: AudioDeckProps) {
   const [urlInput, setUrlInput] = useState("");
   const panelRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLOListElement | null>(null);
   const activeTrackRef = useRef<HTMLLIElement | null>(null);
+  const prevOpenRef = useRef(false);
+  const prevPlaylistUrlRef = useRef(playlistUrl);
 
   useEffect(() => {
-    if (open && playlistUrl && !urlInput) {
+    const justOpened = open && !prevOpenRef.current;
+    const urlChanged = playlistUrl !== prevPlaylistUrlRef.current;
+    if (open && (justOpened || urlChanged)) {
       setUrlInput(playlistUrl);
     }
+    prevOpenRef.current = open;
+    prevPlaylistUrlRef.current = playlistUrl;
     if (open && tab === "youtube" && tracks.length === 0) {
       window.setTimeout(() => inputRef.current?.focus(), 80);
     }
-  }, [open, playlistUrl, tab, tracks.length, urlInput]);
+  }, [open, playlistUrl, tab, tracks.length]);
 
   useEffect(() => {
     if (!open) return;
-    activeTrackRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const list = listRef.current;
+    const el = activeTrackRef.current;
+    if (!list || !el) return;
+    const top = el.offsetTop;
+    const bottom = top + el.offsetHeight;
+    const viewTop = list.scrollTop;
+    const viewBottom = viewTop + list.clientHeight;
+    const behavior: ScrollBehavior = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches
+      ? "auto"
+      : "smooth";
+    if (top < viewTop) {
+      list.scrollTo({ top, behavior });
+    } else if (bottom > viewBottom) {
+      list.scrollTo({ top: bottom - list.clientHeight, behavior });
+    }
   }, [currentIndex, open]);
 
   // Dismiss on Escape or click outside (playback continues uninterrupted!)
@@ -137,6 +160,7 @@ export function AudioDeck({ open, onClose, triggerRef }: AudioDeckProps) {
         <motion.div
           ref={panelRef}
           id="audio-deck-panel"
+          data-audio-control="true"
           role="dialog"
           aria-label="Audio and YouTube playlist player"
           initial={{ opacity: 0, y: -10, scale: 0.98 }}
@@ -183,9 +207,15 @@ export function AudioDeck({ open, onClose, triggerRef }: AudioDeckProps) {
           </div>
 
           {/* Source switcher tabs */}
-          <div className="grid grid-cols-2 gap-1 border-b border-line bg-obsidian/50 p-1.5">
+          <div
+            role="tablist"
+            aria-label="Audio source"
+            className="grid grid-cols-2 gap-1 border-b border-line bg-obsidian/50 p-1.5"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "youtube"}
               onClick={() => setTab("youtube")}
               className={`flex items-center justify-center gap-1.5 rounded-xl py-1.5 font-mono text-[11px] transition-colors ${
                 tab === "youtube"
@@ -198,6 +228,8 @@ export function AudioDeck({ open, onClose, triggerRef }: AudioDeckProps) {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "synth"}
               onClick={() => setTab("synth")}
               className={`flex items-center justify-center gap-1.5 rounded-xl py-1.5 font-mono text-[11px] transition-colors ${
                 tab === "synth"
@@ -227,10 +259,7 @@ export function AudioDeck({ open, onClose, triggerRef }: AudioDeckProps) {
                     {playlistTitle !== "Radiohead — Deep Space" && (
                       <button
                         type="button"
-                        onClick={() => {
-                          void resetToRadiohead();
-                          setUrlInput("");
-                        }}
+                        onClick={() => void resetToRadiohead()}
                         className="rounded-full border border-line px-2 py-0.5 text-[9.5px] text-bone/80 transition-colors hover:border-[var(--accent)] hover:text-bone"
                       >
                         Radiohead
@@ -245,6 +274,8 @@ export function AudioDeck({ open, onClose, triggerRef }: AudioDeckProps) {
                       type="text"
                       value={urlInput}
                       onChange={(e) => setUrlInput(e.target.value)}
+                      aria-invalid={error ? "true" : "false"}
+                      aria-describedby={error ? "audio-deck-error" : undefined}
                       placeholder="https://youtube.com/playlist?list=..."
                       className="min-w-0 flex-1 rounded-xl border border-line bg-obsidian px-3 py-2 font-mono text-[12px] text-bone placeholder:text-tape/60 focus:border-[var(--accent)] focus:outline-none"
                     />
@@ -267,6 +298,7 @@ export function AudioDeck({ open, onClose, triggerRef }: AudioDeckProps) {
 
                 {error && (
                   <p
+                    id="audio-deck-error"
                     role="alert"
                     className="rounded-xl border border-crimson/40 bg-crimson/10 px-3 py-2 text-[12px] text-bone"
                   >
@@ -278,6 +310,7 @@ export function AudioDeck({ open, onClose, triggerRef }: AudioDeckProps) {
                 {currentTrack ? (
                   <div className="space-y-3 rounded-xl border border-line bg-obsidian/70 p-3">
                     <div className="flex items-center gap-3">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={currentTrack.thumbnail}
                         alt=""
@@ -430,7 +463,7 @@ export function AudioDeck({ open, onClose, triggerRef }: AudioDeckProps) {
                       </span>
                     </div>
 
-                    <ol className="max-h-[235px] space-y-1 overflow-y-auto pr-1">
+                    <ol ref={listRef} className="relative max-h-[235px] space-y-1 overflow-y-auto pr-1">
                       {tracks.map((track, idx) => {
                         const isActive = idx === currentIndex;
                         const activePlaying = isActive && isPlaying && sourceMode === "youtube";
@@ -466,6 +499,7 @@ export function AudioDeck({ open, onClose, triggerRef }: AudioDeckProps) {
                                 )}
                               </span>
 
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
                                 src={track.thumbnail}
                                 alt=""
